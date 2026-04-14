@@ -175,6 +175,10 @@ tail -f optima.log | jq 'select(.component == "tool")'
 
 See `Optima_Documentations_Only/06_observability.md` for the full logging reference.
 
+## Using VS Code Copilot?
+
+See [Roadie](https://github.com/rmg007/Roadie) — same design philosophy, targets VS Code Copilot as its native environment.
+
 ## License
 
 MIT

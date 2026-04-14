@@ -102,7 +102,7 @@ describe("runMigrations", () => {
       "SELECT version FROM schema_version ORDER BY version",
     ).all() as Array<{ version: number }>;
 
-    expect(versions.map(v => v.version)).toEqual([1, 2, 3]);
+    expect(versions.map(v => v.version)).toEqual([1, 2, 3, 4]);
   });
 
   it("is idempotent — running twice does not fail", () => {
@@ -253,6 +253,6 @@ describe("getDatabase", () => {
     const versions = db.prepare(
       "SELECT version FROM schema_version ORDER BY version",
     ).all() as Array<{ version: number }>;
-    expect(versions.map(v => v.version)).toEqual([1, 2, 3]);
+    expect(versions.map(v => v.version)).toEqual([1, 2, 3, 4]);
   });
 });

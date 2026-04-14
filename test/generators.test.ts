@@ -78,7 +78,7 @@ describe("writeFeedbackRules", () => {
     expect(written).toBe(true);
 
     const content = readFileSync(join(tmpDir, ".claude", "rules", "optima-feedback.md"), "utf-8");
-    expect(content).toContain("Iron Law 1");
+    expect(content).toContain("Optima — Claude Code guidance");
     expect(content).toContain("optima_get_context");
   });
 
@@ -100,16 +100,16 @@ describe("writeFeedbackRules", () => {
     const written = await writeFeedbackRules(tmpDir);
     expect(written).toBe(true);
     const content = readFileSync(join(tmpDir, ".claude", "rules", "optima-feedback.md"), "utf-8");
-    expect(content).toContain("Violating the letter of these rules");
+    expect(content).toContain("Optima — Claude Code guidance");
   });
 
-  it("content includes all major sections", async () => {
+  it("content includes the two advisory sections and frontmatter", async () => {
     await writeFeedbackRules(tmpDir);
     const content = readFileSync(join(tmpDir, ".claude", "rules", "optima-feedback.md"), "utf-8");
-    expect(content).toContain("## Iron Laws");
-    expect(content).toContain("## Red Flags");
-    expect(content).toContain("## Optima Memory Rules");
-    expect(content).toContain("## Tool Selection Decision Tree");
+    expect(content).toContain("paths: \"**/*\"");
+    expect(content).toContain("When starting work in a directory");
+    expect(content).toContain("After fixing a non-trivial error");
+    expect(content).toContain("optima_memorize");
   });
 });
 

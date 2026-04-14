@@ -89,7 +89,7 @@ describe("Cold start bootstrap sequence", () => {
 
     expect(existsSync(join(tmpDir, ".claude", "rules", "optima-feedback.md"))).toBe(true);
     const content = readFileSync(join(tmpDir, ".claude", "rules", "optima-feedback.md"), "utf-8");
-    expect(content).toContain("Iron Law 1");
+    expect(content).toContain("Optima — Claude Code guidance");
   });
 
   it("step f: CLAUDE.md generated with initial sections on cold start", async () => {

@@ -7,7 +7,7 @@
  *   2. Server starts cleanly and registers all 5 tools (3s smoke test)
  *   3. Claude Desktop config has optima registered with a valid dist path
  *   4. Claude Code config has optima registered with a valid dist path
- *   5. OPTIMA_LOG_LEVEL is set to a valid value
+ *   5. Claude Code hooks (SessionStart / PostToolUse / Stop) registered in ~/.claude/settings.json
  *
  * Exit code: 0 if all OK, 1 if any check failed. Safe to run in CI.
  */
@@ -92,6 +92,31 @@ function checkConfig(path, clientName) {
   else warn(`${clientName}: OPTIMA_LOG_LEVEL not set (defaults to INFO at runtime)`);
 }
 
+// ── Check 5: hooks ───────────────────────────────────────────────────────────
+function checkHooks(path) {
+  const cfg = readJsonIfExists(path);
+  if (!cfg) {
+    warn(`settings.json not found at ${path} — hooks not registered (run \`npm run install:mcp\`)`);
+    return;
+  }
+  const hooks = cfg.hooks || {};
+  const events = ["SessionStart", "PostToolUse", "Stop"];
+  const found = [];
+  for (const ev of events) {
+    const arr = Array.isArray(hooks[ev]) ? hooks[ev] : [];
+    if (arr.some((e) => typeof e === "object" && e && typeof e.command === "string" && e.command.includes("optima-hook"))) {
+      found.push(ev);
+    }
+  }
+  if (found.length === 3) {
+    ok(`${found.length} hooks registered (${found.join(", ")})`);
+  } else if (found.length > 0) {
+    warn(`${found.length}/3 hooks registered — missing: ${events.filter((e) => !found.includes(e)).join(", ")}`);
+  } else {
+    fail(`hooks not registered (run \`npm run install:mcp\`)`);
+  }
+}
+
 // ── Main ─────────────────────────────────────────────────────────────────────
 console.log(`${C.bold}Optima MCP — doctor${C.reset}`);
 console.log(`${C.dim}package: ${PACKAGE_ROOT}${C.reset}`);
@@ -102,6 +127,8 @@ head("3. Claude Desktop config");
 checkConfig(getDesktopPath(), "Claude Desktop");
 head("4. Claude Code config");
 checkConfig(join(homedir(), ".claude.json"), "Claude Code");
+head("5. Claude Code hooks");
+checkHooks(join(homedir(), ".claude", "settings.json"));
 
 console.log();
 if (failures === 0) {
