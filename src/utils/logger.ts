@@ -17,8 +17,8 @@ export type LogLevel = "DEBUG" | "INFO" | "WARN" | "ERROR";
 const LEVELS: Record<LogLevel, number> = { DEBUG: 0, INFO: 1, WARN: 2, ERROR: 3 };
 
 function resolveLevel(): LogLevel {
-  const raw = (process.env.OPTIMA_LOG_LEVEL ?? "INFO").toUpperCase();
-  return (raw in LEVELS ? raw : "INFO") as LogLevel;
+  const raw = (process.env.OPTIMA_LOG_LEVEL ?? "DEBUG").toUpperCase();
+  return (raw in LEVELS ? raw : "DEBUG") as LogLevel;
 }
 
 let activeLevel: LogLevel = resolveLevel();

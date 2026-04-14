@@ -9,12 +9,15 @@
  *   and lowercases — produces a stable string for hash-based deduplication.
  */
 
+import { logger } from "../utils/logger.js";
+
 /**
  * Sanitize raw error text. Runs FIRST — scrubs secrets before storage.
  * The sanitized string is stored in gotchas.error_text verbatim.
  */
 export function sanitizeError(error: string): string {
-  return error
+  const originalLen = error.length;
+  const result = error
     // Strip Bearer tokens
     .replace(/bearer\s+[\w\-.]+/gi, "bearer <REDACTED>")
     // Strip AWS access key IDs (AKIA prefix, 20 chars — too short for 40+ catch-all)
@@ -34,6 +37,12 @@ export function sanitizeError(error: string): string {
     .replace(/(?:secret|password|passwd|token)\s*[:=]\s*['"]([^'"]{8,})['"]/gi, "<SECRET_REDACTED>")
     // Strip long hex/base64 strings (likely tokens, >=40 chars) — runs LAST
     .replace(/[a-zA-Z0-9_-]{40,}/g, "<SECRET_REDACTED>");
+  logger.debug("error-normalizer", "sanitizeError", {
+    original_length: originalLen,
+    sanitized_length: result.length,
+    redactions_applied: result !== error,
+  });
+  return result;
 }
 
 /**
@@ -42,7 +51,7 @@ export function sanitizeError(error: string): string {
  * Returns lowercased, trimmed string.
  */
 export function normalizeError(error: string): string {
-  return error
+  const result = error
     // Strip Unix paths (/foo/bar.ts)
     .replace(/\/[\w\-./]+\.(ts|js|tsx|jsx)/g, "<file>")
     // Strip Windows paths (C:\foo\bar.ts or C:/foo/bar.ts)
@@ -63,4 +72,9 @@ export function normalizeError(error: string): string {
     .replace(/[a-zA-Z0-9_-]{40,}/g, "<secret>")
     .trim()
     .toLowerCase();
+  logger.debug("error-normalizer", "normalizeError", {
+    input_length: error.length,
+    normalized_length: result.length,
+  });
+  return result;
 }

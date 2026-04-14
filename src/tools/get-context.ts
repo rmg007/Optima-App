@@ -51,7 +51,10 @@ async function indexFile(
       `UPDATE file_index SET mtime_ms=?, size_bytes=?, hash=?, language=?, indexed_at=datetime('now') WHERE id=?`,
     ).run(Math.round(mtimeMs), sizeBytes, hash, language, existingId);
     db.prepare("DELETE FROM entities WHERE file_id=?").run(existingId);
-    db.prepare("DELETE FROM security_findings WHERE file_id=?").run(existingId);
+    // Preserve dismissed findings — only delete non-dismissed ones; dismissed findings
+    // will survive if they still match (INSERT OR IGNORE respects the unique index).
+    // Dismissed findings that no longer match are stale but harmless (user explicitly dismissed them).
+    db.prepare("DELETE FROM security_findings WHERE file_id=? AND dismissed = 0").run(existingId);
     fileId = existingId;
   } else {
     const r = db.prepare(

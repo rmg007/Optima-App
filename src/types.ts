@@ -83,6 +83,25 @@ export interface ReindexOutput {
   feedback_rules_written: boolean;
 }
 
+export interface DismissWarningOutput {
+  dismissed: boolean;
+  finding_id: number;
+  file: string;
+  line: number;
+  pattern_name: string;
+  was_already_dismissed: boolean;
+  remaining_warnings: number;
+}
+
+export interface ForgetOutput {
+  deleted: boolean;
+  deleted_from: string;
+  memory_id: number;
+  total_memories: number;
+  claude_md_regenerated: boolean;
+  claude_md_instruction_count: number;
+}
+
 // ── Internal Types ────────────────────────────────────────────
 
 export interface DependencyInfo {

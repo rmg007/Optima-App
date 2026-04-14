@@ -2,6 +2,7 @@ import { readdir, lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import ignore from "ignore";
 import { createHash } from "node:crypto";
+import { logger } from "../utils/logger.js";
 
 // ── Secret Scanning Patterns ─────────────────────────────────
 // Run against file content during indexing (step 5a). Results stored
@@ -99,6 +100,9 @@ export async function walkProject(
   }
 
   const results: string[] = [];
+  let skippedSymlinks = 0;
+  let skippedBinary = 0;
+  let skippedIgnored = 0;
 
   async function walk(dir: string, relativeDir: string): Promise<void> {
     let entries;
@@ -117,7 +121,7 @@ export async function walkProject(
         : entry.name;
 
       // Check gitignore + hardcoded exclusions
-      if (ig.ignores(relativePath)) continue;
+      if (ig.ignores(relativePath)) { skippedIgnored++; continue; }
 
       // Check Claude Code internal dirs
       if (CLAUDE_INTERNAL_DIRS.some((d) => relativePath.startsWith(d))) continue;
@@ -130,12 +134,12 @@ export async function walkProject(
         // Check symlink
         try {
           const lstats = await lstat(fullPath);
-          if (lstats.isSymbolicLink()) continue; // Skip symlinks
+          if (lstats.isSymbolicLink()) { skippedSymlinks++; continue; }
         } catch { continue; }
 
         // Check binary extension
         const ext = entry.name.substring(entry.name.lastIndexOf(".")).toLowerCase();
-        if (BINARY_EXTENSIONS.has(ext)) continue;
+        if (BINARY_EXTENSIONS.has(ext)) { skippedBinary++; continue; }
 
         results.push(relativePath.replace(/\\/g, "/")); // Forward-slash normalize
       }
@@ -143,6 +147,15 @@ export async function walkProject(
   }
 
   await walk(rootPath, "");
+
+  logger.debug("file-indexer", "walk complete", {
+    root: rootPath,
+    files_found: results.length,
+    skipped_ignored: skippedIgnored,
+    skipped_binary: skippedBinary,
+    skipped_symlinks: skippedSymlinks,
+  });
+
   return results;
 }
 

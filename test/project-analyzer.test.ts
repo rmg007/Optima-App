@@ -49,9 +49,15 @@ function writeFile(rel: string, content: string) {
 // ── detectTechStack ───────────────────────────────────────────────────────────
 
 describe("detectTechStack", () => {
-  it("always includes bun", async () => {
+  it("detects bun from bun.lockb", async () => {
+    writeFile("bun.lockb", "");
     const result = await detectTechStack(tmpRoot);
     expect(result).toContain("bun");
+  });
+
+  it("does not include bun without lock file", async () => {
+    const result = await detectTechStack(tmpRoot);
+    expect(result).not.toContain("bun");
   });
 
   it("detects typescript from package.json", async () => {
@@ -167,7 +173,7 @@ describe("analyzeProject", () => {
     const result = await analyzeProject(db, tmpRoot);
     expect(result.techStack).toContain("typescript");
     expect(result.techStack).toContain("drizzle");
-    expect(result.techStack).toContain("bun");
+    // bun is only detected if bun.lockb/bun.lock/bunfig.toml exists
 
     const row = db.prepare("SELECT tech_stack FROM project_meta WHERE id = 1").get() as { tech_stack: string };
     const parsed = JSON.parse(row.tech_stack);

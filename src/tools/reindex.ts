@@ -33,9 +33,26 @@ export async function handleReindex(params: unknown): Promise<ReindexOutput> {
 
   logger.info("reindex", "starting reindex", { path: relativePath || "." });
 
-  // Step 2: Delete all file_index entries under the path (cascade deletes entities + findings)
+  // Step 2: Save dismissed security findings before cascade delete, then delete file_index entries
   const pathExact = relativePath;
   const pathLike = relativePath ? relativePath + "/%" : "%";
+
+  // Save dismissed findings keyed by (file path, line, pattern_name) so we can restore after reindex
+  const dismissedFindings = db.prepare(`
+    SELECT fi.path, sf.line, sf.pattern_name, sf.severity, sf.snippet
+    FROM security_findings sf
+    JOIN file_index fi ON fi.id = sf.file_id
+    WHERE sf.dismissed = 1 AND (fi.path = ? OR fi.path LIKE ?)
+  `).all(pathExact, pathLike) as Array<{
+    path: string; line: number; pattern_name: string; severity: string; snippet: string | null;
+  }>;
+
+  if (dismissedFindings.length > 0) {
+    logger.debug("reindex", "saved dismissed findings for restoration", {
+      count: dismissedFindings.length,
+    });
+  }
+
   const deleted = db.prepare(`DELETE FROM file_index WHERE path = ? OR path LIKE ?`).run(pathExact, pathLike);
   logger.debug("reindex", "cleared stale index", {
     path: relativePath || ".",
@@ -113,6 +130,26 @@ export async function handleReindex(params: unknown): Promise<ReindexOutput> {
           // Never log the snippet or raw value — log only the pattern name
         });
       }
+    }
+  }
+
+  // Restore dismissed findings: mark any re-detected finding as dismissed if it was dismissed before
+  if (dismissedFindings.length > 0) {
+    const restoreStmt = db.prepare(`
+      UPDATE security_findings SET dismissed = 1
+      WHERE file_id = (SELECT id FROM file_index WHERE path = ?)
+        AND line = ? AND pattern_name = ?
+    `);
+    let restored = 0;
+    for (const df of dismissedFindings) {
+      const result = restoreStmt.run(df.path, df.line, df.pattern_name);
+      restored += result.changes;
+    }
+    if (restored > 0) {
+      logger.info("reindex", "restored dismissed security findings", {
+        restored,
+        total_dismissed_saved: dismissedFindings.length,
+      });
     }
   }
 

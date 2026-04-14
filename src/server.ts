@@ -1,10 +1,10 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { GetContextInputSchema } from "./schemas.js";
-import { MemorizeInputSchema } from "./schemas.js";
-import { ReindexInputSchema } from "./schemas.js";
+import { GetContextInputSchema, MemorizeInputSchema, ReindexInputSchema, DismissWarningInputSchema, ForgetInputSchema } from "./schemas.js";
 import { handleGetContext } from "./tools/get-context.js";
 import { handleMemorize } from "./tools/memorize.js";
 import { handleReindex } from "./tools/reindex.js";
+import { handleDismissWarning } from "./tools/dismiss-warning.js";
+import { handleForget } from "./tools/forget.js";
 import { OptimaError } from "./types.js";
 import { logger } from "./utils/logger.js";
 
@@ -111,7 +111,75 @@ export function registerTools(server: McpServer): void {
     },
   );
 
-  logger.info("server", "tools registered", { tools: ["optima_get_context", "optima_memorize", "optima_reindex"] });
+  server.tool(
+    "optima_dismiss_warning",
+    "Use to dismiss a security finding that is a false positive, test fixture, or already-rotated secret. Pass the finding_id from the security_warnings array in get_context output.",
+    DismissWarningInputSchema.shape,
+    async (params) => {
+      const t0 = Date.now();
+      logger.info("tool", "optima_dismiss_warning called", {
+        finding_id: (params as { finding_id?: unknown }).finding_id,
+        reason: (params as { reason?: unknown }).reason,
+      });
+      try {
+        const result = await handleDismissWarning(params);
+        logger.info("tool", "optima_dismiss_warning completed", {
+          finding_id: result.finding_id,
+          file: result.file,
+          pattern_name: result.pattern_name,
+          dismissed: result.dismissed,
+          was_already_dismissed: result.was_already_dismissed,
+          remaining_warnings: result.remaining_warnings,
+          duration_ms: Date.now() - t0,
+        });
+        return { content: [{ type: "text", text: JSON.stringify(result) }] };
+      } catch (error) {
+        logger.error("tool", "optima_dismiss_warning failed", {
+          finding_id: (params as { finding_id?: unknown }).finding_id,
+          error: error instanceof Error ? error.message : String(error),
+          code: error instanceof OptimaError ? error.code : undefined,
+          duration_ms: Date.now() - t0,
+        });
+        return wrapError(error);
+      }
+    },
+  );
+
+  server.tool(
+    "optima_forget",
+    "Use to remove a stale, incorrect, or outdated memory (gotcha, rule, or task outcome). Pass the numeric id from the gotchas, architectural_rules, or task_insights arrays in get_context output. Triggers CLAUDE.md regeneration.",
+    ForgetInputSchema.shape,
+    async (params) => {
+      const t0 = Date.now();
+      logger.info("tool", "optima_forget called", {
+        memory_id: (params as { memory_id?: unknown }).memory_id,
+        reason: (params as { reason?: unknown }).reason,
+      });
+      try {
+        const result = await handleForget(params);
+        logger.info("tool", "optima_forget completed", {
+          memory_id: result.memory_id,
+          deleted_from: result.deleted_from,
+          total_memories: result.total_memories,
+          claude_md_regenerated: result.claude_md_regenerated,
+          duration_ms: Date.now() - t0,
+        });
+        return { content: [{ type: "text", text: JSON.stringify(result) }] };
+      } catch (error) {
+        logger.error("tool", "optima_forget failed", {
+          memory_id: (params as { memory_id?: unknown }).memory_id,
+          error: error instanceof Error ? error.message : String(error),
+          code: error instanceof OptimaError ? error.code : undefined,
+          duration_ms: Date.now() - t0,
+        });
+        return wrapError(error);
+      }
+    },
+  );
+
+  logger.info("server", "tools registered", {
+    tools: ["optima_get_context", "optima_memorize", "optima_reindex", "optima_dismiss_warning", "optima_forget"],
+  });
 }
 
 /** Wraps OptimaError (or unknown errors) into MCP error responses. */

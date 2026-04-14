@@ -1,6 +1,7 @@
 import Parser from "tree-sitter";
 import TypeScript from "tree-sitter-typescript";
 import type { EntitySummary } from "../types.js";
+import { logger } from "../utils/logger.js";
 
 const parser = new Parser();
 parser.setLanguage(TypeScript.typescript as unknown as Parser.Language);
@@ -207,6 +208,16 @@ export function extractEntities(source: string, filePath: string): EntitySummary
         break;
     }
   }
+
+  const kindCounts: Record<string, number> = {};
+  for (const e of entities) {
+    kindCounts[e.kind] = (kindCounts[e.kind] ?? 0) + 1;
+  }
+  logger.debug("entity-extractor", "extraction complete", {
+    file: filePath,
+    total_entities: entities.length,
+    by_kind: kindCounts,
+  });
 
   return entities;
 }

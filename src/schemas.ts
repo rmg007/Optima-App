@@ -171,3 +171,40 @@ export const ReindexOutputSchema = z.object({
   claude_md_regenerated: z.boolean(),
   feedback_rules_written: z.boolean(),
 });
+
+// ── optima_dismiss_warning ───────────────────────────────────
+
+export const DismissWarningInputSchema = z.object({
+  finding_id: z.number()
+    .describe("The ID of the security finding to dismiss (from security_warnings in get_context output)"),
+  reason: z.string().max(500).optional()
+    .describe("Why this finding is being dismissed (e.g. 'test fixture', 'false positive', 'rotated')"),
+});
+
+export const DismissWarningOutputSchema = z.object({
+  dismissed: z.boolean(),
+  finding_id: z.number(),
+  file: z.string(),
+  line: z.number(),
+  pattern_name: z.string(),
+  was_already_dismissed: z.boolean(),
+  remaining_warnings: z.number(),
+});
+
+// ── optima_forget ────────────────────────────────────────────
+
+export const ForgetInputSchema = z.object({
+  memory_id: z.number()
+    .describe("The database row ID of the memory to delete (from gotchas.id, rules.id, or task_outcomes.id in get_context output)"),
+  reason: z.string().max(500).optional()
+    .describe("Why this memory is being removed (e.g. 'outdated', 'incorrect', 'no longer relevant')"),
+});
+
+export const ForgetOutputSchema = z.object({
+  deleted: z.boolean(),
+  deleted_from: z.string(),
+  memory_id: z.number(),
+  total_memories: z.number(),
+  claude_md_regenerated: z.boolean(),
+  claude_md_instruction_count: z.number(),
+});

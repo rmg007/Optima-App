@@ -2,6 +2,7 @@ import { resolve, join } from "node:path";
 import { lstatSync, readFileSync, existsSync } from "node:fs";
 import ignore from "ignore";
 import { OptimaError } from "../types.js";
+import { logger } from "./logger.js";
 
 /** Normalize path separators to forward slashes. */
 export function normalizePath(p: string): string {
@@ -33,10 +34,13 @@ export function resolveAndValidate(inputPath: string, projectRoot: string): stri
   validatePathInRoot(resolved, projectRoot);
 
   if (!existsSync(resolved)) {
+    logger.warn("paths", "path does not exist", { input: inputPath, resolved });
     throw new OptimaError("PATH_NOT_FOUND", `Path does not exist: ${inputPath}`);
   }
 
-  return normalizePath(resolved);
+  const normalized = normalizePath(resolved);
+  logger.debug("paths", "resolveAndValidate", { input: inputPath, resolved: normalized });
+  return normalized;
 }
 
 /** Returns true if the path is a symlink (via lstatSync). */
@@ -64,9 +68,13 @@ export function buildIgnoreFilter(projectRoot: string): ReturnType<typeof ignore
     try {
       const content = readFileSync(gitignorePath, "utf-8");
       ig.add(content);
+      const ruleCount = content.split("\n").filter(l => l.trim() && !l.startsWith("#")).length;
+      logger.debug("paths", "buildIgnoreFilter loaded .gitignore", { rules: ruleCount });
     } catch {
-      // If .gitignore can't be read, proceed without it
+      logger.warn("paths", "failed to read .gitignore", { path: gitignorePath });
     }
+  } else {
+    logger.debug("paths", "no .gitignore found", { root: projectRoot });
   }
 
   return ig;

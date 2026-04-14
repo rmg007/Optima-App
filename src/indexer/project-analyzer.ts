@@ -69,8 +69,10 @@ export async function detectTechStack(projectRoot: string): Promise<string[]> {
     }
   }
 
-  // 3. Always add "bun" (Optima runs on Bun)
-  labels.add("bun");
+  // 3. Detect bun from bun.lockb or bunfig.toml (not hardcoded — project may use npm/yarn/pnpm)
+  if (existsSync(join(projectRoot, "bun.lockb")) || existsSync(join(projectRoot, "bun.lock")) || existsSync(join(projectRoot, "bunfig.toml"))) {
+    labels.add("bun");
+  }
 
   return [...labels].sort();
 }

@@ -179,7 +179,7 @@ export async function generateClaudeMd(
   let archRules  = getRules(db, "architectural_rule", 10, linters);
   let patterns   = getRules(db, "pattern", 5, linters);
   let prefs      = getRules(db, "preference", 5, linters);
-  const taskRows = db.prepare(
+  let taskRows = db.prepare(
     `SELECT task, outcome, learnings, duration_hint, directory FROM task_outcomes
      WHERE learnings IS NOT NULL ORDER BY created_at DESC LIMIT 5`,
   ).all() as TaskRow[];
@@ -205,15 +205,16 @@ export async function generateClaudeMd(
   const totalBefore = OVERVIEW_COUNT + archRules.length + gotchas.length + patterns.length + prefs.length + taskRows.length;
   let total = totalBefore;
   while (total > 40) {
-    // Trim the largest section first; break ties by order (gotchas → rules → patterns → prefs)
-    const counts = [gotchas.length, archRules.length, patterns.length, prefs.length];
+    // Trim the largest section first; break ties by order (gotchas → rules → patterns → prefs → tasks)
+    const counts = [gotchas.length, archRules.length, patterns.length, prefs.length, taskRows.length];
     const maxLen = Math.max(...counts);
     if (maxLen === 0) break;
     const idx = counts.indexOf(maxLen);
     if (idx === 0)      gotchas   = gotchas.slice(0, -1);
     else if (idx === 1) archRules = archRules.slice(0, -1);
     else if (idx === 2) patterns  = patterns.slice(0, -1);
-    else                prefs     = prefs.slice(0, -1);
+    else if (idx === 3) prefs     = prefs.slice(0, -1);
+    else                taskRows  = taskRows.slice(0, -1);
     total--;
   }
 
