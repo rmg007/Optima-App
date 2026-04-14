@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, dirname, resolve } from "node:path";
 import { existsSync, readdirSync } from "node:fs";
 import type BetterSqlite3 from "better-sqlite3";
 import type { DependencyInfo } from "../types.js";
@@ -14,6 +14,51 @@ export interface ProjectAnalysis {
   lintCommand: string | null;
   linterDetected: string[] | null;
   keyDependencies: DependencyInfo[] | null;
+}
+
+// ── Analysis Root Detection ───────────────────────────────────────────────────
+
+/**
+ * Find the best directory to run project analysis from.
+ *
+ * Walks UP from `resolved` toward `projectRoot`, returning the first ancestor
+ * that looks like a project root (has package.json, pyproject.toml, Cargo.toml,
+ * or go.mod). Falls back to `projectRoot` if nothing found.
+ *
+ * This handles the case where Claude Code is opened at a workspace parent
+ * (e.g. `C:/dev/workspace`) but the actual project lives in a subdirectory
+ * (e.g. `C:/dev/workspace/my-app`). Without this, `analyzeProject` would try
+ * to read `C:/dev/workspace/package.json` which doesn't exist and return all nulls.
+ */
+export function findAnalysisRoot(projectRoot: string, resolved: string): string {
+  const norm = (p: string) => resolve(p).replace(/\\/g, "/");
+  const normRoot = norm(projectRoot);
+  let current = resolve(resolved);
+
+  while (true) {
+    if (
+      existsSync(join(current, "package.json")) ||
+      existsSync(join(current, "pyproject.toml")) ||
+      existsSync(join(current, "Cargo.toml")) ||
+      existsSync(join(current, "go.mod"))
+    ) {
+      logger.debug("project-analyzer", "findAnalysisRoot resolved", {
+        requested: resolved,
+        project_root: projectRoot,
+        analysis_root: current,
+      });
+      return current;
+    }
+
+    const normCurrent = norm(current);
+    if (normCurrent === normRoot) break;
+
+    const parent = dirname(current);
+    if (norm(parent) === normCurrent) break; // reached filesystem root
+    current = parent;
+  }
+
+  return projectRoot;
 }
 
 // ── Tech Stack Detection ──────────────────────────────────────────────────────

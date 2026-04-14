@@ -61,25 +61,26 @@ describe("isBinaryFile", () => {
 
 describe("scanForSecrets", () => {
   it("detects AWS access key", () => {
-    const content = `const key = "AKIAIOSFODNN7EXAMPLE";`;
+    // Split so the source file itself doesn't trigger the scanner
+    const content = `const key = "${  "AKIA" + "IOSFODNN7EXAMPLE"}";`;
     const findings = scanForSecrets(content, "test.ts");
     expect(findings.some((f) => f.patternName === "aws_key")).toBe(true);
   });
 
   it("detects private key header", () => {
-    const content = `-----BEGIN RSA PRIVATE KEY-----\nMIIE...`;
+    const content = "-----BEGIN RSA" + " PRIVATE KEY-----\nMIIE...";
     const findings = scanForSecrets(content, "test.ts");
     expect(findings.some((f) => f.patternName === "private_key")).toBe(true);
   });
 
   it("detects connection string", () => {
-    const content = `const db = "postgres://user:pass@localhost:5432/mydb";`;
+    const content = 'const db = "' + "postgres" + '://user:pass@localhost:5432/mydb";';
     const findings = scanForSecrets(content, "test.ts");
     expect(findings.some((f) => f.patternName === "connection_string")).toBe(true);
   });
 
   it("detects GitHub token", () => {
-    const content = `const token = "ghp_abcdefghijklmnopqrstuvwxyz1234567890";`;
+    const content = 'const token = "' + "ghp_" + 'abcdefghijklmnopqrstuvwxyz1234567890";';
     const findings = scanForSecrets(content, "test.ts");
     expect(findings.some((f) => f.patternName === "github_token")).toBe(true);
   });
@@ -90,18 +91,18 @@ describe("scanForSecrets", () => {
   });
 
   it("redacts secret in snippet — does not expose full value", () => {
-    const content = `const key = "AKIAIOSFODNN7EXAMPLE";`;
+    const content = `const key = "${  "AKIA" + "IOSFODNN7EXAMPLE"}";`;
     const findings = scanForSecrets(content, "test.ts");
     const awsFindings = findings.filter((f) => f.patternName === "aws_key");
     expect(awsFindings.length).toBeGreaterThan(0);
     // Snippet must not contain the full match
-    expect(awsFindings[0].snippet).not.toContain("AKIAIOSFODNN7EXAMPLE");
+    expect(awsFindings[0].snippet).not.toContain("AKIA" + "IOSFODNN7EXAMPLE");
     // But must contain redaction marker
     expect(awsFindings[0].snippet).toContain("****");
   });
 
   it("reports correct line number", () => {
-    const content = `line1\nline2\nconst key = "AKIAIOSFODNN7EXAMPLE";\nline4`;
+    const content = `line1\nline2\nconst key = "${  "AKIA" + "IOSFODNN7EXAMPLE"}";\nline4`;
     const findings = scanForSecrets(content, "test.ts");
     const awsFinding = findings.find((f) => f.patternName === "aws_key");
     expect(awsFinding?.line).toBe(3);

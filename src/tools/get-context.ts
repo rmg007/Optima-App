@@ -3,7 +3,7 @@ import { join, basename } from "node:path";
 import { existsSync } from "node:fs";
 import { getDatabase, getProjectRoot } from "../db/connection.js";
 import { resolveAndValidate, normalizePath } from "../utils/paths.js";
-import { analyzeProject } from "../indexer/project-analyzer.js";
+import { analyzeProject, findAnalysisRoot } from "../indexer/project-analyzer.js";
 import { walkProject, hashContent, scanForSecrets } from "../indexer/file-indexer.js";
 import { extractEntities } from "../indexer/entity-extractor.js";
 import { findByContext, findTaskOutcomesByContext } from "../memory/gotcha-ledger.js";
@@ -139,11 +139,13 @@ export async function handleGetContext(params: unknown): Promise<GetContextOutpu
   const isColdStart = !metaRow;
 
   if (isColdStart) {
+    const analysisRoot = findAnalysisRoot(projectRoot, resolved);
     logger.info("get-context", "cold start detected — running project analysis", {
       path: input.path,
       project_root: projectRoot,
+      analysis_root: analysisRoot,
     });
-    await analyzeProject(db, projectRoot);
+    await analyzeProject(db, analysisRoot);
   } else {
     logger.debug("get-context", "warm start", { path: input.path });
   }

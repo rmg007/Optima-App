@@ -69,14 +69,15 @@ describe("handleGetContext", () => {
   });
 
   it("detects secrets in files and returns security_warnings", async () => {
-    writeFile("config.ts", 'const key = "AKIAIOSFODNN7EXAMPLE1234";\n');
+    // Split so the source file itself doesn't trigger the scanner
+    writeFile("config.ts", 'const key = "' + "AKIA" + 'IOSFODNN7EXAMPLE1234";\n');
 
     const result = await handleGetContext({ path: "." }) as GetContextOutput;
 
     expect(result.security_warnings.length).toBeGreaterThan(0);
     expect(result.security_warnings[0].pattern_name).toBe("aws_key");
     // Snippet must be redacted — must NOT contain the raw key
-    expect(result.security_warnings[0].snippet).not.toContain("AKIAIOSFODNN7EXAMPLE1234");
+    expect(result.security_warnings[0].snippet).not.toContain("AKIA" + "IOSFODNN7EXAMPLE1234");
   });
 
   it("returns gotchas matched by directory", async () => {

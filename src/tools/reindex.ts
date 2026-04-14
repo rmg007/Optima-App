@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { getDatabase, getProjectRoot } from "../db/connection.js";
 import { resolveAndValidate, normalizePath } from "../utils/paths.js";
-import { analyzeProject } from "../indexer/project-analyzer.js";
+import { analyzeProject, findAnalysisRoot } from "../indexer/project-analyzer.js";
 import { walkProject, hashContent, scanForSecrets } from "../indexer/file-indexer.js";
 import { extractEntities } from "../indexer/entity-extractor.js";
 import { generateClaudeMd } from "../generator/claude-md.js";
@@ -165,8 +165,10 @@ export async function handleReindex(params: unknown): Promise<ReindexOutput> {
     `UPDATE project_meta SET last_full_index = datetime('now') WHERE id = 1`,
   ).run();
 
-  // Step 5: Re-run project analysis
-  await analyzeProject(db, projectRoot);
+  // Step 5: Re-run project analysis (use findAnalysisRoot so workspace-parent CWDs work)
+  const analysisRoot = findAnalysisRoot(projectRoot, resolved);
+  logger.debug("reindex", "project analysis root", { analysis_root: analysisRoot });
+  await analyzeProject(db, analysisRoot);
 
   // Steps 6-7: Regenerate CLAUDE.md and feedback rules
   const { written: claudeMdRegenerated, instructionCount } = await generateClaudeMd(db, projectRoot);
