@@ -4,7 +4,9 @@
   "type": "module",
   "main": "dist/index.js",
   "bin": {
-    "optima-mcp": "dist/index.js"
+    "optima-mcp": "dist/index.js",
+    "optima-install": "scripts/install.js",
+    "optima-doctor": "scripts/doctor.js"
   },
   "scripts": {
     "build": "tsup",
@@ -13,7 +15,11 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "lint": "tsc --noEmit",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "install:mcp": "node scripts/install.js",
+    "uninstall:mcp": "node scripts/install.js --uninstall",
+    "doctor": "node scripts/doctor.js",
+    "postbuild": "node -e \"require('fs').chmodSync('dist/index.js', 0o755)\""
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",

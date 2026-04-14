@@ -15,33 +15,58 @@ Optima remembers what you've learned — error fixes, architectural rules, patte
 - **CLAUDE.md generation** — Automatically generates and maintains a `CLAUDE.md` file with project context, gotchas, and rules (capped at 40 instructions to stay within context budget)
 - **Structured JSON logging** — Every operation logged to stderr in NDJSON format for debugging and improvement
 
-## Installation
+## Installation — plug & play
 
 ```bash
-# Clone the repository
 git clone https://github.com/rmg007/Optima-App.git
 cd Optima-App/Optima
-
-# Install dependencies
 npm install
-
-# Build
-npm run build
+npm run install:mcp     # builds, smoke-tests, and registers in both clients
 ```
 
-## Configuration
+That's it. `install:mcp` will:
 
-Add Optima to your Claude Code MCP configuration:
+1. Run `npm run build` if `dist/index.js` is missing
+2. Smoke-test the server (verifies all 5 tools register and transport connects)
+3. Back up your existing Claude Desktop and Claude Code configs
+4. Register Optima in **both** `claude_desktop_config.json` and `~/.claude.json`
+
+**Then restart Claude Desktop / any Claude Code sessions** — stdio MCP servers are spawned at client startup, so a restart is required for Optima to appear.
+
+### Verify the install
+
+```bash
+npm run doctor          # health check — 0 exit code if everything is good
+```
+
+Sample output:
+```
+✓ dist/index.js exists (95.0 KB, 32 min old)
+✓ server registers 5 tools: optima_get_context, optima_memorize, optima_reindex, optima_dismiss_warning, optima_forget
+✓ transport connected — ready for tool calls
+✓ Claude Desktop: optima registered, points at this build
+✓ Claude Code: optima registered, points at this build
+All checks passed. Optima is ready to use.
+```
+
+### Installer flags
+
+```bash
+node scripts/install.js --desktop          # install in Claude Desktop only
+node scripts/install.js --code             # install in Claude Code only
+node scripts/install.js --log-level INFO   # change OPTIMA_LOG_LEVEL (default: DEBUG)
+npm run uninstall:mcp                      # remove from both clients
+```
+
+### Manual configuration (if you prefer)
 
 ```json
 {
   "mcpServers": {
     "optima": {
       "command": "node",
-      "args": ["/path/to/Optima/dist/index.js"],
-      "env": {
-        "OPTIMA_LOG_LEVEL": "DEBUG"
-      }
+      "args": ["/absolute/path/to/Optima/dist/index.js"],
+      "env": { "OPTIMA_LOG_LEVEL": "DEBUG" }
     }
   }
 }
@@ -51,7 +76,7 @@ Add Optima to your Claude Code MCP configuration:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `OPTIMA_LOG_LEVEL` | `DEBUG` | Log verbosity: `DEBUG`, `INFO`, `WARN`, `ERROR` |
+| `OPTIMA_LOG_LEVEL` | `INFO` | Log verbosity: `DEBUG`, `INFO`, `WARN`, `ERROR`. The installer writes `DEBUG` by default. |
 
 ## MCP Tools
 
