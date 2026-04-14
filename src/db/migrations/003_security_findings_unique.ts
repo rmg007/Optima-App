@@ -1,0 +1,12 @@
+import type BetterSqlite3 from "better-sqlite3";
+
+export const migration = {
+  version: 3,
+  description: "Add UNIQUE index on security_findings(file_id, line, pattern_name) to enable INSERT OR IGNORE deduplication",
+  up(db: BetterSqlite3.Database): void {
+    db.exec(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_security_findings_unique
+        ON security_findings(file_id, line, pattern_name);
+    `);
+  },
+};
