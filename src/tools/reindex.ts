@@ -9,6 +9,7 @@ import { extractEntities } from "../indexer/entity-extractor.js";
 import { generateClaudeMd } from "../generator/claude-md.js";
 import { writeFeedbackRules } from "../generator/feedback-rules.js";
 import { ReindexInputSchema } from "../schemas.js";
+import { logger } from "../utils/logger.js";
 import type { ReindexOutput } from "../types.js";
 
 function detectLanguage(path: string): string | null {
@@ -30,18 +31,28 @@ export async function handleReindex(params: unknown): Promise<ReindexOutput> {
   const normResolved = normalizePath(resolved);
   const relativePath = normResolved === normRoot ? "" : normResolved.slice(normRoot.length + 1);
 
+  logger.info("reindex", "starting reindex", { path: relativePath || "." });
+
   // Step 2: Delete all file_index entries under the path (cascade deletes entities + findings)
   const pathExact = relativePath;
   const pathLike = relativePath ? relativePath + "/%" : "%";
-  db.prepare(`DELETE FROM file_index WHERE path = ? OR path LIKE ?`).run(pathExact, pathLike);
+  const deleted = db.prepare(`DELETE FROM file_index WHERE path = ? OR path LIKE ?`).run(pathExact, pathLike);
+  logger.debug("reindex", "cleared stale index", {
+    path: relativePath || ".",
+    files_deleted: deleted.changes,
+  });
 
   // Step 3: Walk filesystem and index all files
   const gitignorePath = join(projectRoot, ".gitignore");
   const walked = await walkProject(resolved, existsSync(gitignorePath) ? gitignorePath : undefined);
   const prefix = relativePath ? relativePath + "/" : "";
 
+  logger.debug("reindex", "file walk complete", { files_found: walked.length });
+
   let filesIndexed = 0;
   let entitiesFound = 0;
+  let parseFailures = 0;
+  const secretsBySeverity: Record<string, number> = {};
 
   for (const relToResolved of walked) {
     const relPath = prefix + relToResolved;
@@ -74,7 +85,14 @@ export async function handleReindex(params: unknown): Promise<ReindexOutput> {
           stmt.run(fileId, e.name, e.kind, e.line, e.line, e.signature, e.exported ? 1 : 0, e.description);
           entitiesFound++;
         }
-      } catch { /* parse failure — zero entities, file still indexed */ }
+        logger.debug("reindex", "entities extracted", { file: relPath, count: extracted.length });
+      } catch (err) {
+        parseFailures++;
+        logger.warn("reindex", "entity extraction failed", {
+          file: relPath,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
 
     // Secret scanning
@@ -86,9 +104,24 @@ export async function handleReindex(params: unknown): Promise<ReindexOutput> {
       );
       for (const f of findings) {
         findingStmt.run(fileId, f.line, f.patternName, f.severity, f.snippet);
+        secretsBySeverity[f.severity] = (secretsBySeverity[f.severity] ?? 0) + 1;
+        logger.warn("reindex", "secret pattern detected", {
+          file: relPath,
+          line: f.line,
+          pattern: f.patternName,
+          severity: f.severity,
+          // Never log the snippet or raw value — log only the pattern name
+        });
       }
     }
   }
+
+  logger.info("reindex", "indexing complete", {
+    files_indexed: filesIndexed,
+    entities_found: entitiesFound,
+    parse_failures: parseFailures,
+    secrets_by_severity: secretsBySeverity,
+  });
 
   // Step 4: Update lastFullIndex
   db.prepare(
@@ -99,13 +132,23 @@ export async function handleReindex(params: unknown): Promise<ReindexOutput> {
   await analyzeProject(db, projectRoot);
 
   // Steps 6-7: Regenerate CLAUDE.md and feedback rules
-  const { written: claudeMdRegenerated } = await generateClaudeMd(db, projectRoot);
+  const { written: claudeMdRegenerated, instructionCount } = await generateClaudeMd(db, projectRoot);
   const feedbackRulesWritten = await writeFeedbackRules(projectRoot);
+
+  const duration = Date.now() - t0;
+  logger.info("reindex", "reindex finished", {
+    files_indexed: filesIndexed,
+    entities_found: entitiesFound,
+    claude_md_regenerated: claudeMdRegenerated,
+    claude_md_instruction_count: instructionCount,
+    feedback_rules_written: feedbackRulesWritten,
+    duration_ms: duration,
+  });
 
   return {
     files_indexed: filesIndexed,
     entities_found: entitiesFound,
-    duration_ms: Date.now() - t0,
+    duration_ms: duration,
     total_files_scanned: walked.length,
     total_entities_found: entitiesFound,
     project_analysis_updated: true,

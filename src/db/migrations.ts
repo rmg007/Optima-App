@@ -1,6 +1,7 @@
 import type BetterSqlite3 from "better-sqlite3";
 import { migrations } from "./migrations/index.js";
 import { OptimaError } from "../types.js";
+import { logger } from "../utils/logger.js";
 
 /**
  * Runs all pending migrations in order.
@@ -20,10 +21,20 @@ export function runMigrations(db: BetterSqlite3.Database): void {
   const row = db.prepare("SELECT MAX(version) as v FROM schema_version").get() as { v: number | null };
   const currentVersion = row.v ?? 0;
 
-  // Step 3: Run pending migrations in order
-  for (const migration of migrations) {
-    if (migration.version <= currentVersion) continue;
+  const pending = migrations.filter((m) => m.version > currentVersion);
+  if (pending.length === 0) {
+    logger.debug("migrations", "schema up to date", { version: currentVersion });
+    return;
+  }
 
+  logger.info("migrations", "running pending migrations", {
+    current_version: currentVersion,
+    pending: pending.map((m) => ({ version: m.version, description: m.description })),
+  });
+
+  // Step 3: Run pending migrations in order
+  for (const migration of pending) {
+    const t0 = Date.now();
     const run = db.transaction(() => {
       migration.up(db);
       db.prepare("INSERT INTO schema_version (version) VALUES (?)").run(migration.version);
@@ -31,7 +42,17 @@ export function runMigrations(db: BetterSqlite3.Database): void {
 
     try {
       run();
+      logger.info("migrations", "migration applied", {
+        version: migration.version,
+        description: migration.description,
+        duration_ms: Date.now() - t0,
+      });
     } catch (error) {
+      logger.error("migrations", "migration failed", {
+        version: migration.version,
+        description: migration.description,
+        error: String(error),
+      });
       throw new OptimaError(
         "SCHEMA_MIGRATION_FAILED",
         `Migration ${migration.version} (${migration.description}) failed: ${String(error)}`,

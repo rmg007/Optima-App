@@ -11,6 +11,7 @@ import { findByDirectory } from "../memory/rules-store.js";
 import { generateClaudeMd } from "../generator/claude-md.js";
 import { writeFeedbackRules } from "../generator/feedback-rules.js";
 import { GetContextInputSchema } from "../schemas.js";
+import { logger } from "../utils/logger.js";
 import type { GetContextOutput, EntitySummary } from "../types.js";
 
 interface MetaRow {
@@ -37,9 +38,9 @@ async function indexFile(
   mtimeMs: number,
   sizeBytes: number,
   existingId: number | null,
-): Promise<void> {
+): Promise<{ entities: number; secrets: number }> {
   let content: string;
-  try { content = await readFile(fullPath, "utf-8"); } catch { return; }
+  try { content = await readFile(fullPath, "utf-8"); } catch { return { entities: 0, secrets: 0 }; }
 
   const hash = hashContent(content);
   const language = detectLanguage(relPath);
@@ -59,6 +60,9 @@ async function indexFile(
     fileId = r.lastInsertRowid as number;
   }
 
+  let entityCount = 0;
+  let secretCount = 0;
+
   // Entity extraction (TypeScript/JavaScript only)
   if (language === "typescript" || language === "javascript") {
     try {
@@ -70,7 +74,14 @@ async function indexFile(
       for (const e of extracted) {
         stmt.run(fileId, e.name, e.kind, e.line, e.line, e.signature, e.exported ? 1 : 0, e.description);
       }
-    } catch { /* parse failure — zero entities, file still indexed */ }
+      entityCount = extracted.length;
+      logger.debug("get-context", "entities extracted", { file: relPath, count: entityCount });
+    } catch (err) {
+      logger.warn("get-context", "entity extraction failed", {
+        file: relPath,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   // Secret scanning
@@ -82,8 +93,18 @@ async function indexFile(
     );
     for (const f of findings) {
       findingStmt.run(fileId, f.line, f.patternName, f.severity, f.snippet);
+      secretCount++;
+      logger.warn("get-context", "secret pattern detected", {
+        file: relPath,
+        line: f.line,
+        pattern: f.patternName,
+        severity: f.severity,
+        // Never log snippet or raw value
+      });
     }
   }
+
+  return { entities: entityCount, secrets: secretCount };
 }
 
 /** Append `.optima/` to root .gitignore if not already present (cold start step g). */
@@ -95,6 +116,7 @@ async function appendToGitignore(projectRoot: string): Promise<void> {
   if (lines.some((l) => l.trim() === ".optima" || l.trim() === ".optima/")) return;
   const sep = existing.length > 0 && !existing.endsWith("\n") ? "\n" : "";
   await writeFile(gitignorePath, existing + sep + ".optima/\n", "utf-8");
+  logger.debug("get-context", "appended .optima/ to .gitignore");
 }
 
 export async function handleGetContext(params: unknown): Promise<GetContextOutput> {
@@ -112,9 +134,17 @@ export async function handleGetContext(params: unknown): Promise<GetContextOutpu
   // Step 2: Cold start check
   const metaRow = db.prepare("SELECT * FROM project_meta WHERE id = 1").get() as MetaRow | undefined;
   const isColdStart = !metaRow;
+
   if (isColdStart) {
+    logger.info("get-context", "cold start detected — running project analysis", {
+      path: input.path,
+      project_root: projectRoot,
+    });
     await analyzeProject(db, projectRoot);
+  } else {
+    logger.debug("get-context", "warm start", { path: input.path });
   }
+
   const meta = db.prepare("SELECT * FROM project_meta WHERE id = 1").get() as MetaRow;
 
   // Steps 3-7: File index sync
@@ -127,6 +157,8 @@ export async function handleGetContext(params: unknown): Promise<GetContextOutpu
 
   let filesReindexed = 0;
   let filesRemoved = 0;
+  let totalEntities = 0;
+  let totalSecrets = 0;
   const recentChanges: Array<{ path: string; mtime: number }> = [];
 
   // Walk filesystem (only if path is a directory)
@@ -140,6 +172,11 @@ export async function handleGetContext(params: unknown): Promise<GetContextOutpu
     const walked = await walkProject(resolved, existsSync(gitignorePath) ? gitignorePath : undefined);
     const prefix = relativePath ? relativePath + "/" : "";
     for (const p of walked) fsPaths.add(prefix + p);
+    logger.debug("get-context", "file walk complete", {
+      path: relativePath || ".",
+      files_found: fsPaths.size,
+      already_indexed: indexedMap.size,
+    });
   } else if (relativePath) {
     fsPaths.add(relativePath);
   }
@@ -152,17 +189,30 @@ export async function handleGetContext(params: unknown): Promise<GetContextOutpu
     const indexed = indexedMap.get(fsPath);
     indexedMap.delete(fsPath); // mark as seen
 
-    if (indexed && indexed.mtime_ms === Math.round(fstat.mtimeMs)) continue; // fresh
+    if (indexed && indexed.mtime_ms === Math.round(fstat.mtimeMs)) continue; // fresh — no re-index needed
 
-    await indexFile(db, fullPath, fsPath, fstat.mtimeMs, fstat.size, indexed?.id ?? null);
+    const counts = await indexFile(db, fullPath, fsPath, fstat.mtimeMs, fstat.size, indexed?.id ?? null);
     filesReindexed++;
+    totalEntities += counts.entities;
+    totalSecrets += counts.secrets;
     recentChanges.push({ path: fsPath, mtime: fstat.mtimeMs });
   }
 
   // Remaining in indexedMap = deleted from disk
-  for (const [, row] of indexedMap) {
+  for (const [deletedPath, row] of indexedMap) {
     db.prepare("DELETE FROM file_index WHERE id = ?").run(row.id);
     filesRemoved++;
+    logger.debug("get-context", "removed deleted file from index", { file: deletedPath });
+  }
+
+  if (filesReindexed > 0 || filesRemoved > 0) {
+    logger.info("get-context", "index sync complete", {
+      path: relativePath || ".",
+      files_reindexed: filesReindexed,
+      files_removed: filesRemoved,
+      entities_extracted: totalEntities,
+      secrets_found: totalSecrets,
+    });
   }
 
   // Steps 8-9: Gotchas, rules, task outcomes
@@ -170,6 +220,14 @@ export async function handleGetContext(params: unknown): Promise<GetContextOutpu
   const gotchas = findByContext(db, dirQuery, undefined, input.search_query);
   const rules = findByDirectory(db, dirQuery, input.search_query);
   const taskInsights = findTaskOutcomesByContext(db, dirQuery);
+
+  logger.debug("get-context", "memory query complete", {
+    path: relativePath || ".",
+    search_query: input.search_query,
+    gotchas_found: gotchas.length,
+    rules_found: rules.length,
+    task_insights_found: taskInsights.length,
+  });
 
   // Step 9b: Security findings
   const secRows = db.prepare(`
@@ -183,6 +241,17 @@ export async function handleGetContext(params: unknown): Promise<GetContextOutpu
     id: number; file: string; line: number; pattern_name: string;
     severity: string; snippet: string | null; dismissed: number;
   }>;
+
+  if (secRows.length > 0) {
+    logger.warn("get-context", "active security warnings present", {
+      path: relativePath || ".",
+      count: secRows.length,
+      by_severity: secRows.reduce<Record<string, number>>((acc, r) => {
+        acc[r.severity] = (acc[r.severity] ?? 0) + 1;
+        return acc;
+      }, {}),
+    });
+  }
 
   // Entity query
   const entityRows = db.prepare(`
@@ -237,10 +306,30 @@ export async function handleGetContext(params: unknown): Promise<GetContextOutpu
 
   // Cold start bootstrap steps e, f, g (Doc 01 §3)
   if (isColdStart) {
+    logger.info("get-context", "cold start bootstrap — generating files");
     await writeFeedbackRules(projectRoot);
-    await generateClaudeMd(db, projectRoot);
+    const { written, instructionCount } = await generateClaudeMd(db, projectRoot);
     await appendToGitignore(projectRoot);
+    logger.info("get-context", "cold start bootstrap complete", {
+      feedback_rules_written: true,
+      claude_md_written: written,
+      claude_md_instruction_count: instructionCount,
+    });
   }
+
+  const duration = Date.now() - t0;
+  logger.info("get-context", "response assembled", {
+    path: relativePath || ".",
+    is_cold_start: isColdStart,
+    files_reindexed: filesReindexed,
+    files_removed: filesRemoved,
+    entities: entities.length,
+    key_files: keyFilesRows.length,
+    gotchas: gotchasOut.length,
+    rules: rules.length,
+    security_warnings: secRows.length,
+    duration_ms: duration,
+  });
 
   return {
     project: {
@@ -270,7 +359,7 @@ export async function handleGetContext(params: unknown): Promise<GetContextOutpu
     dependency_context: { key_dependencies: keyDeps },
     files_reindexed: filesReindexed,
     files_removed: filesRemoved,
-    reindex_duration_ms: Date.now() - t0,
+    reindex_duration_ms: duration,
     is_cold_start: isColdStart,
   };
 }

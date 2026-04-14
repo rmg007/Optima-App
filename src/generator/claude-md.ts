@@ -5,6 +5,7 @@ import type BetterSqlite3 from "better-sqlite3";
 import { sha256 } from "../utils/hasher.js";
 import { getForGeneration as getGotchas } from "../memory/gotcha-ledger.js";
 import { getForGeneration as getRules } from "../memory/rules-store.js";
+import { logger } from "../utils/logger.js";
 import type { GotchaEntry, RuleEntry } from "../types.js";
 
 // ── Marker helpers ────────────────────────────────────────────────────────────
@@ -190,9 +191,19 @@ export async function generateClaudeMd(
              sf.found_at DESC LIMIT 5
   `).all() as SecurityRow[];
 
+  logger.debug("claude-md", "data fetched for generation", {
+    gotchas: gotchas.length,
+    arch_rules: archRules.length,
+    patterns: patterns.length,
+    prefs: prefs.length,
+    task_rows: taskRows.length,
+    security_rows: secRows.length,
+  });
+
   // Instruction budget enforcement (security_warnings exempt)
   const OVERVIEW_COUNT = 5; // ~5 fixed lines in project_overview
-  let total = OVERVIEW_COUNT + archRules.length + gotchas.length + patterns.length + prefs.length + taskRows.length;
+  const totalBefore = OVERVIEW_COUNT + archRules.length + gotchas.length + patterns.length + prefs.length + taskRows.length;
+  let total = totalBefore;
   while (total > 40) {
     // Trim the largest section first; break ties by order (gotchas → rules → patterns → prefs)
     const counts = [gotchas.length, archRules.length, patterns.length, prefs.length];
@@ -229,12 +240,23 @@ export async function generateClaudeMd(
     doc = mergeSection(doc, id, body);
   }
 
+  if (totalBefore > total) {
+    logger.debug("claude-md", "instruction budget trimmed", {
+      before: totalBefore,
+      after: total,
+      trimmed: totalBefore - total,
+    });
+  }
+
   // Content hash check — skip write if unchanged
   const newHash = sha256(doc);
   const lastLog = db.prepare(
     `SELECT content_hash FROM generation_log WHERE file_path = ? ORDER BY generated_at DESC LIMIT 1`,
   ).get(claudeMdPath) as { content_hash: string } | undefined;
-  if (lastLog?.content_hash === newHash) return { written: false, instructionCount: total };
+  if (lastLog?.content_hash === newHash) {
+    logger.debug("claude-md", "content unchanged — skipping write", { path: claudeMdPath, instruction_count: total });
+    return { written: false, instructionCount: total };
+  }
 
   // Concurrent write detection (retry up to 3 times)
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -246,12 +268,13 @@ export async function generateClaudeMd(
         break;
       }
       // File changed between our read and write — re-read and re-merge
+      logger.debug("claude-md", "concurrent write detected — re-reading and re-merging", { attempt });
       readMtime = currentMtime;
       doc = await readFile(claudeMdPath, "utf-8");
       for (const [id, body] of sectionMap) doc = mergeSection(doc, id, body);
     } catch {
       if (attempt === 2) {
-        console.warn("CLAUDE.md concurrent write detected. Skipping regeneration after 3 retries.");
+        logger.warn("claude-md", "CLAUDE.md concurrent write conflict — skipping after 3 retries", { path: claudeMdPath });
         return { written: false, instructionCount: total };
       }
       await new Promise((r) => setTimeout(r, 100));
@@ -261,6 +284,12 @@ export async function generateClaudeMd(
   db.prepare(
     `INSERT INTO generation_log (file_path, content_hash, trigger) VALUES (?, ?, ?)`,
   ).run(claudeMdPath, newHash, "memorize");
+
+  logger.info("claude-md", "CLAUDE.md written", {
+    path: claudeMdPath,
+    instruction_count: total,
+    sections: [...sectionMap.keys()],
+  });
 
   return { written: true, instructionCount: total };
 }

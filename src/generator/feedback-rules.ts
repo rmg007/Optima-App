@@ -2,6 +2,7 @@ import { writeFile, readFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { sha256 } from "../utils/hasher.js";
+import { logger } from "../utils/logger.js";
 
 // Verbatim inception payload from Doc 04 — static for MVP.
 const FEEDBACK_RULES_CONTENT = `---
@@ -212,11 +213,15 @@ export async function writeFeedbackRules(projectRoot: string): Promise<boolean> 
   if (existsSync(rulesPath)) {
     try {
       const existing = await readFile(rulesPath, "utf-8");
-      if (sha256(existing) === sha256(FEEDBACK_RULES_CONTENT)) return false;
+      if (sha256(existing) === sha256(FEEDBACK_RULES_CONTENT)) {
+        logger.debug("feedback-rules", "feedback rules unchanged — skipping write", { path: rulesPath });
+        return false;
+      }
     } catch { /* unreadable — overwrite */ }
   }
 
   await mkdir(rulesDir, { recursive: true });
   await writeFile(rulesPath, FEEDBACK_RULES_CONTENT, "utf-8");
+  logger.info("feedback-rules", "feedback rules written", { path: rulesPath });
   return true;
 }

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { existsSync, readdirSync } from "node:fs";
 import type BetterSqlite3 from "better-sqlite3";
 import type { DependencyInfo } from "../types.js";
+import { logger } from "../utils/logger.js";
 
 export interface ProjectAnalysis {
   name: string;
@@ -251,6 +252,17 @@ export async function analyzeProject(
     linterDetected,
     keyDependencies,
   };
+
+  logger.info("project-analyzer", "project analysis complete", {
+    name,
+    tech_stack: techStack,
+    build_command: commands.build,
+    test_command: commands.test,
+    lint_command: commands.lint,
+    linters_detected: linterDetected,
+    key_dependencies_count: keyDependencies?.length ?? 0,
+    has_purpose: Boolean(purpose),
+  });
 
   // Upsert into project_meta (singleton row, id = 1)
   db.prepare(`

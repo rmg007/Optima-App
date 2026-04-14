@@ -1,5 +1,6 @@
 import type BetterSqlite3 from "better-sqlite3";
 import type { RuleEntry } from "../types.js";
+import { logger } from "../utils/logger.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -61,9 +62,10 @@ export function searchRulesFts(
       .all(ftsQuery, limit) as Array<{ rowid: number }>;
     return rows.map((r) => r.rowid);
   } catch (err) {
-    console.warn(
-      `FTS5 query error for '${query}': ${(err as Error).message}. Falling back to directory-only matching.`,
-    );
+    logger.warn("rules-store", "FTS5 query error — falling back to directory-only matching", {
+      query,
+      error: (err as Error).message,
+    });
     return [];
   }
 }
